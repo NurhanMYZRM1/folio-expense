@@ -4,6 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Providers, useWorkspace } from "@folio/app/providers";
+import { PageSkeleton } from "@folio/components/ui";
 import type { FolioBridge } from "./bridge";
 
 export type NavigateMode = "push" | "replace";
@@ -52,6 +53,11 @@ function Track({ lastRef, children }: { lastRef: { current: string }; children: 
     lastRef.current = location.pathname + location.search;
   }, [lastRef, location.pathname, location.search]);
   return <>{children}</>;
+}
+
+/** As on desktop: a form shown before the saved values load would start from, and save, the defaults. */
+function Loaded({ children }: { children: ReactNode }) {
+  return useWorkspace().loading ? <PageSkeleton /> : <>{children}</>;
 }
 
 function Leave({ last, live }: { last: { current: string }; live: { current: FolioHostProps } }) {
@@ -103,7 +109,9 @@ export function FolioHost({ pattern, children, ...props }: FolioHostProps & { pa
             path={pattern}
             element={
               <Track lastRef={last}>
-                <main className="mobile-page">{children}</main>
+                <main className="mobile-page">
+                  <Loaded>{children}</Loaded>
+                </main>
               </Track>
             }
           />

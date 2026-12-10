@@ -77,6 +77,8 @@ pub fn dispatch(s: &AppService, command: &str, a: Value) -> Result<Value> {
         "request_pdf" => out!(s.request_pdf(id())),
         "get_settings" => out!(s.settings()),
         "save_settings" => out!(s.save_settings(arg!("settings"))),
+        "set_credential" => out!(s.set_credential(arg!("key"))),
+        "delete_credential" => out!(s.delete_credential()),
         "app_info" => out!(s.app_info()),
         "list_jobs" => out!(s.jobs()),
         "take_job" => out!(s.take_job()),

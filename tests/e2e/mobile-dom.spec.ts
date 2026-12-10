@@ -49,3 +49,20 @@ test('the Metro Finance bundle opens every Finance section without a runtime err
     await bridge.close();
   }
 });
+
+test('Settings opens with the saved provider, so a credential can be stored', async ({ page }) => {
+  const bridge = new RustBridge(await mkdtemp(path.join(tmpdir(), 'folio-mobile-settings-')));
+  try {
+    const settings = await bridge.call<Record<string, unknown>>('get_settings');
+    const apiBaseUrl = 'https://provider.example/v1';
+    await bridge.call('save_settings', { settings: { ...settings, apiBaseUrl } });
+    await installNativeHost(page, bridge, '/settings');
+    await page.goto(`http://folio-dom.test/${await bundledPage('Store securely')}`);
+    await expect(page.getByLabel('API base URL')).toHaveValue(apiBaseUrl);
+    await expect(page.getByText('Preferences are up to date.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Store securely' })).toBeEnabled();
+  } finally {
+    await page.goto('about:blank');
+    await bridge.close();
+  }
+});

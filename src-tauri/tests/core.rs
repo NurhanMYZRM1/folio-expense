@@ -893,6 +893,21 @@ fn provider_url_change_clears_key_and_never_puts_secret_in_database() {
     assert!(!String::from_utf8_lossy(&bytes).contains("test-secret"));
 }
 #[test]
+fn phones_can_save_and_remove_the_api_key() {
+    use folio::dispatch::dispatch;
+    use serde_json::{json, Value};
+    let (_t, s) = workspace();
+    let configured =
+        || dispatch(&s, "app_info", json!({})).unwrap()["credentialConfigured"].clone();
+    let saved = dispatch(&s, "set_credential", json!({"key": " test-key "})).unwrap();
+    assert_eq!(saved, Value::Null, "the key is never sent back");
+    assert_eq!(configured(), true);
+    assert!(dispatch(&s, "set_credential", json!({"key": " "})).is_err());
+    assert_eq!(configured(), true, "a refused key leaves the saved one");
+    dispatch(&s, "delete_credential", json!({})).unwrap();
+    assert_eq!(configured(), false);
+}
+#[test]
 fn png_thumbnail_is_reencoded_as_webp_for_webkit() {
     use base64::Engine;
     let (t, s) = workspace();
