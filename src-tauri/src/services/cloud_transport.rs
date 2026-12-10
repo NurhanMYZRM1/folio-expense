@@ -199,7 +199,7 @@ impl Transport {
         Self::with_vaults(
             config,
             Arc::new(|account| {
-                keyring::Entry::new("com.folio.expenses.cloud", account)
+                crate::security::secrets::entry("com.folio.expenses.cloud", account)
                     .map(|entry| Box::new(entry) as Box<dyn SecretStore>)
                     .map_err(|_| {
                         AppError::new(
@@ -212,7 +212,7 @@ impl Transport {
     }
     pub fn with_vaults(config: CloudConfig, vaults: VaultFactory) -> Result<Self> {
         config.validate()?;
-        let client = Client::builder()
+        let client = super::http::client_builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none())

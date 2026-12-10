@@ -208,7 +208,7 @@ fn provider_status_message(status: u16) -> String {
 
 impl ReceiptExtractor for OnlineVisionExtractor<'_> {
     fn extract(&self, input: &ExtractionInput<'_>) -> Result<Extraction> {
-        let client = reqwest::blocking::Client::builder()
+        let client = crate::services::http::client_builder()
             .timeout(REQUEST_TIMEOUT)
             .connect_timeout(Duration::from_secs(8))
             .redirect(reqwest::redirect::Policy::none())

@@ -35,7 +35,7 @@ impl RateSource for FrankfurterRates {
                 format!("No published {base}→{quote} exchange rate is available for {date}."),
             )
         };
-        let client = reqwest::blocking::Client::builder()
+        let client = super::http::client_builder()
             .timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .https_only(true)

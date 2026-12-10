@@ -8,6 +8,7 @@ pub mod exchange_rates;
 pub mod expense_service;
 pub mod extraction;
 pub mod finance;
+pub mod http;
 pub mod invoice_export;
 pub mod payment_notifications;
 pub mod receipt_items;

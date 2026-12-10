@@ -5,9 +5,10 @@ use crate::{
     ffi,
 };
 use jni::{
-    objects::{GlobalRef, JClass, JObject, JString, JValue},
-    sys::jstring,
-    JNIEnv, JavaVM,
+    errors::LogErrorAndDefault,
+    jni_sig, jni_str,
+    objects::{Global, JClass, JObject, JString, JValue},
+    Env, EnvUnowned, JavaVM,
 };
 use std::{
     ffi::{CStr, CString},
@@ -15,8 +16,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-static VM: OnceLock<JavaVM> = OnceLock::new();
-static VAULT: OnceLock<GlobalRef> = OnceLock::new();
+static VAULT: OnceLock<Global<JClass<'static>>> = OnceLock::new();
 
 fn credential_error() -> AppError {
     AppError::new(
@@ -24,34 +24,40 @@ fn credential_error() -> AppError {
         "The Android credential store is unavailable. Offline extraction remains available.",
     )
 }
-fn with_vault<T>(
-    f: impl FnOnce(&mut JNIEnv<'_>, &JClass<'_>) -> jni::errors::Result<T>,
-) -> Result<T> {
-    let mut env = VM
-        .get()
-        .ok_or_else(credential_error)?
-        .attach_current_thread()
-        .map_err(|_| credential_error())?;
-    let class: &JClass = VAULT.get().ok_or_else(credential_error)?.as_obj().into();
-    let result = f(&mut env, class);
-    // Never leave a Java exception pending across the Rust command boundary.
-    if env.exception_check().unwrap_or(true) {
-        let _ = env.exception_clear();
-        return Err(credential_error());
-    }
-    result.map_err(|_| credential_error())
+fn with_vault<T>(f: impl FnOnce(&mut Env<'_>, &JClass<'_>) -> jni::errors::Result<T>) -> Result<T> {
+    let class = VAULT.get().ok_or_else(credential_error)?;
+    // jni 0.22 attaches (or reuses) the thread. Clear a raised exception here:
+    // left for the attach guard, it calls getMessage()/getStackTrace() on the
+    // throwable, and if those throw too the new exception stays pending across
+    // the Rust command boundary.
+    JavaVM::singleton()
+        .and_then(|vm| {
+            vm.attach_current_thread(|env| {
+                let result = f(env, class);
+                if env.exception_check() {
+                    env.exception_clear();
+                    return Err(jni::errors::Error::JavaException);
+                }
+                result
+            })
+        })
+        .map_err(|_| credential_error())
 }
 pub fn get_secret() -> Result<Option<Zeroizing<String>>> {
     with_vault(|env, class| {
         let value = env
-            .call_static_method(class, "readSecret", "()Ljava/lang/String;", &[])?
+            .call_static_method(
+                class,
+                jni_str!("readSecret"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
             .l()?;
         if value.is_null() {
             return Ok(None);
         }
-        let value = JString::from(value);
-        let secret: String = env.get_string(&value)?.into();
-        Ok(Some(Zeroizing::new(secret)))
+        let value = JString::cast_local(env, value)?;
+        Ok(Some(Zeroizing::new(value.try_to_string(env)?)))
     })
 }
 pub fn set_secret(value: &str) -> Result<()> {
@@ -59,8 +65,8 @@ pub fn set_secret(value: &str) -> Result<()> {
         let value = JObject::from(env.new_string(value)?);
         env.call_static_method(
             class,
-            "writeSecret",
-            "(Ljava/lang/String;)V",
+            jni_str!("writeSecret"),
+            jni_sig!("(Ljava/lang/String;)V"),
             &[JValue::Object(&value)],
         )?;
         Ok(())
@@ -68,55 +74,60 @@ pub fn set_secret(value: &str) -> Result<()> {
 }
 pub fn delete_secret() -> Result<()> {
     with_vault(|env, class| {
-        env.call_static_method(class, "deleteSecret", "()V", &[])?;
+        env.call_static_method(class, jni_str!("deleteSecret"), jni_sig!("()V"), &[])?;
         Ok(())
     })
 }
-fn take(env: &mut JNIEnv<'_>, ptr: *mut std::ffi::c_char) -> jstring {
+// The guarded C ABI runs outside any `with_env` closure: its credential calls
+// attach through `with_vault`, and a nested Env reference would be rejected.
+fn take<'l>(env: &mut Env<'l>, ptr: *mut std::ffi::c_char) -> jni::errors::Result<JObject<'l>> {
     // SAFETY: only guarded C ABI results, whose allocation is freed below.
     let response = unsafe { CStr::from_ptr(ptr) }
         .to_string_lossy()
         .into_owned();
     unsafe { ffi::folio_string_free(ptr) };
-    env.new_string(response)
-        .map(|s| s.into_raw())
-        .unwrap_or(std::ptr::null_mut())
+    Ok(env.new_string(response)?.into())
 }
-fn argument(env: &mut JNIEnv<'_>, s: &JString<'_>) -> Option<CString> {
-    let s: String = env.get_string(s).ok()?.into();
-    CString::new(s).ok()
+fn argument(env: &mut Env<'_>, s: &JString<'_>) -> Option<CString> {
+    CString::new(s.try_to_string(env).ok()?).ok()
 }
 #[no_mangle]
-pub extern "system" fn Java_expo_modules_foliocore_NativeCore_open(
-    mut env: JNIEnv,
-    class: JClass,
-    root: JString,
-) -> jstring {
-    if let Ok(vm) = env.get_java_vm() {
-        let _ = VM.set(vm);
-    }
-    if let Ok(class) = env.new_global_ref(class) {
-        let _ = VAULT.set(class);
-    }
-    let root = argument(&mut env, &root);
+pub extern "system" fn Java_expo_modules_foliocore_NativeCore_open<'l>(
+    mut env: EnvUnowned<'l>,
+    class: JClass<'l>,
+    root: JString<'l>,
+) -> JObject<'l> {
+    let root = env
+        .with_env(|env| {
+            if let Ok(class) = env.new_global_ref(&class) {
+                let _ = VAULT.set(class);
+            }
+            Ok::<_, jni::errors::Error>(argument(env, &root))
+        })
+        .resolve::<LogErrorAndDefault>();
     let response =
         unsafe { ffi::folio_open(root.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())) };
-    take(&mut env, response)
+    env.with_env(|env| take(env, response))
+        .resolve::<LogErrorAndDefault>()
 }
 #[no_mangle]
-pub extern "system" fn Java_expo_modules_foliocore_NativeCore_invoke(
-    mut env: JNIEnv,
-    _class: JClass,
-    command: JString,
-    args: JString,
-) -> jstring {
-    let command = argument(&mut env, &command);
-    let args = argument(&mut env, &args);
+pub extern "system" fn Java_expo_modules_foliocore_NativeCore_invoke<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    command: JString<'l>,
+    args: JString<'l>,
+) -> JObject<'l> {
+    let (command, args) = env
+        .with_env(|env| {
+            Ok::<_, jni::errors::Error>((argument(env, &command), argument(env, &args)))
+        })
+        .resolve::<LogErrorAndDefault>();
     let response = unsafe {
         ffi::folio_invoke(
             command.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
             args.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
         )
     };
-    take(&mut env, response)
+    env.with_env(|env| take(env, response))
+        .resolve::<LogErrorAndDefault>()
 }

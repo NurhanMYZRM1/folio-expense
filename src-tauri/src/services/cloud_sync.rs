@@ -1695,7 +1695,7 @@ impl AppService {
     }
 }
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    crate::storage::hex(Sha256::digest(bytes))
 }
 fn safe_asset_name(name: &str) -> bool {
     name == "preview.webp"
