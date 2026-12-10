@@ -23,7 +23,7 @@ fn keychain() -> CheckResult {
         if vault.get()?.as_deref() != Some(&value) {
             return Err("Credential round trip failed.".into());
         }
-        let digest = format!("{:x}", Sha256::digest(value.as_bytes()));
+        let digest = folio::storage::hex(Sha256::digest(value.as_bytes()));
         let child = Command::new(env::current_exe()?)
             .args(["keychain-read", &id, &digest])
             .status()?;
@@ -109,7 +109,7 @@ fn main() -> CheckResult {
         Some("keychain-read") => {
             let vault = verification_store(args.get(2).ok_or("Missing verification ID")?)?;
             let value = vault.get()?.ok_or("Verification entry not found")?;
-            let actual = format!("{:x}", Sha256::digest(value.as_bytes()));
+            let actual = folio::storage::hex(Sha256::digest(value.as_bytes()));
             if Some(&actual) != args.get(3) {
                 return Err("Cross-process credential did not match.".into());
             }

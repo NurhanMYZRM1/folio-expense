@@ -86,20 +86,17 @@ impl AppService {
             tx.query_row("SELECT id FROM workspaces WHERE kind='personal'", [], |r| {
                 r.get(0)
             })?;
-        let fingerprint = format!(
-            "{:x}",
-            Sha256::digest(
-                format!(
-                    "{}\0{}\0{}\0{}\0{}",
-                    input.package_name,
-                    input.notification_key,
-                    input.posted_at,
-                    amount,
-                    input.occurred_on
-                )
-                .as_bytes()
+        let fingerprint = crate::storage::hex(Sha256::digest(
+            format!(
+                "{}\0{}\0{}\0{}\0{}",
+                input.package_name,
+                input.notification_key,
+                input.posted_at,
+                amount,
+                input.occurred_on
             )
-        );
+            .as_bytes(),
+        ));
         let existing: Option<String> = tx
             .query_row(
                 "SELECT id FROM transaction_suggestions WHERE fingerprint=?1",

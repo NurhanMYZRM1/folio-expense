@@ -111,7 +111,7 @@ pub fn stage(paths: &AppPaths, source: &Path) -> Result<Staged> {
         }
         let receipt = ReceiptFile {
             id: receipt_id.clone(),
-            sha256: format!("{:x}", hash.finalize()),
+            sha256: super::hex(hash.finalize()),
             original_filename: source
                 .file_name()
                 .map(|n| n.to_string_lossy().chars().take(255).collect())

@@ -1040,8 +1040,9 @@ fn desktop_browser(cloud: Arc<FakeCloud>, email: &'static str) -> impl Fn(&str) 
         thread::spawn(move || {
             // A browser may ask the listener for other things first.
             let origin = callback.split("/auth/").next().unwrap().to_string();
-            let _ = reqwest::blocking::get(format!("{origin}/favicon.ico"));
-            let page = reqwest::blocking::get(&callback).unwrap().text().unwrap();
+            let client = folio::services::http::client_builder().build().unwrap();
+            let _ = client.get(format!("{origin}/favicon.ico")).send();
+            let page = client.get(&callback).send().unwrap().text().unwrap();
             assert!(page.contains("signed in"), "{page}");
         });
         Ok(())
