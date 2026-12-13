@@ -24,6 +24,7 @@ jobs:
       # Mobile lint reuses the desktop ESLint packages and configuration.
       - run: npm ci
       - run: npm ci --prefix mobile
+      - run: npm audit --audit-level=high --prefix mobile
       - run: npm run typecheck --prefix mobile
       - run: npm run lint --prefix mobile
         env:
